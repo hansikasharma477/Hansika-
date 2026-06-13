@@ -1,0 +1,100 @@
+Create a complete professional Python Data Analytics project named:
+
+"AI Data Analyst Assistant"
+
+Important Requirements:
+
+1. The project must be written entirely in Python.
+2. Use Streamlit for the frontend.
+3. Use Pandas, NumPy and Plotly for analytics and visualization.
+4. The application must look modern, professional, clean and production-ready.
+5. Do not mention Replit, AI, generated code, code generators, templates or any platform name anywhere in the project.
+6. Code should look handwritten by a professional developer with proper structure, comments and naming conventions.
+7. Create separate sections, functions and clean modular architecture.
+8. The UI should be responsive and visually appealing.
+9. Avoid unnecessary complexity but maintain professional standards.
+
+Core Features:
+
+- Upload CSV and Excel files
+- Automatic data preview
+- Data cleaning summary
+- Missing value detection
+- Duplicate record detection
+- Dataset statistics
+- Interactive filters
+- KPI cards
+- Charts and dashboards
+- Export filtered data to CSV
+- Download analytics report
+
+Dashboard Features:
+
+- Total Records
+- Total Numeric Columns
+- Average Values
+- Maximum and Minimum Values
+- Category Distribution
+- Trend Analysis
+- Correlation Analysis
+- Top Performing Categories
+
+Visualizations:
+
+- Bar Charts
+- Line Charts
+- Pie Charts
+- Histogram
+- Scatter Plot
+- Heatmap
+- Correlation Matrix
+
+AI Analytics Section:
+
+Create an "Ask Your Data" section where users can type questions such as:
+
+- Which category has highest sales?
+- Show top 5 products.
+- What trends are visible?
+- Which column contains outliers?
+
+The application should generate intelligent analytical responses based on the uploaded dataset.
+
+Project Structure:
+
+/app.py
+/components
+/utils
+/assets
+/sample_data
+/README.md
+/requirements.txt
+
+Additional Requirements:
+
+- Proper error handling
+- Loading indicators
+- Empty state screens
+- User-friendly messages
+- Professional page title and favicon support
+- Modern sidebar navigation
+- Clean typography
+- No hardcoded data
+
+README Requirements:
+
+Include:
+- Project Overview
+- Features
+- Installation Steps
+- Technologies Used
+- Screenshots Section
+- Future Enhancements
+
+Resume Description:
+
+Generate a professional project description suitable for a Data Analyst Fresher resume.
+
+Final Deliverable:
+
+Provide complete source code, folder structure, requirements.txt, sample dataset, README.md and all files needed to run the application locally without any modification.
