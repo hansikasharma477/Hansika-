@@ -24,7 +24,7 @@ class _PDF(FPDF):
         self.rect(0, 0, 210, 18, "F")
         self.set_font("Helvetica", "B", 11)
         self.set_text_color(255, 255, 255)
-        self.cell(0, 18, "  Data Insights Hub — Analytics Report", align="L")
+        self.cell(0, 18, "  Data Insights Hub - Analytics Report", align="L")
         self.ln(4)
         self.set_text_color(0, 0, 0)
 
@@ -167,7 +167,7 @@ def generate_pdf_report(df: pd.DataFrame, filename: str = "Dataset") -> bytes:
         pdf.table_header(cols_hdr, widths)
         for i, (idx, row) in enumerate(sel.iterrows()):
             pdf.table_row(
-                [str(idx)[:20]] + [f"{v:.3f}" if pd.notnull(v) else "—" for v in row],
+                [str(idx)[:20]] + [f"{v:.3f}" if pd.notnull(v) else "-" for v in row],
                 widths,
                 shade=(i % 2 == 0),
             )
@@ -231,7 +231,7 @@ def generate_report(df: pd.DataFrame, filename: str = "dataset") -> bytes:
 
     lines = [
         "=" * 70,
-        "          DATA INSIGHTS HUB — ANALYTICS REPORT",
+        "          DATA INSIGHTS HUB - ANALYTICS REPORT",
         "=" * 70,
         f"  Generated  : {now}",
         f"  Source     : {filename}",

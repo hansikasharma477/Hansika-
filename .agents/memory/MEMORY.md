@@ -1,0 +1,1 @@
+- [fpdf2 latin-1 encoding](fpdf2-latin1.md) — fpdf2 Helvetica font is Latin-1 only; em-dashes and smart quotes crash PDF generation.
