@@ -1,0 +1,198 @@
+Perform a complete professional audit and enhancement of this project.
+
+PROJECT NAME:
+Data Insights Hub
+
+GOAL:
+Make this project look and behave like a real-world professional Data Analytics platform developed by an experienced Data Analyst/Developer.
+
+CRITICAL REQUIREMENTS:
+
+1. Remove every reference to:
+   - Replit
+   - AI-generated
+   - Code generator
+   - Template
+   - Auto-generated
+   - Assistant-generated
+   - Any platform/tool branding
+
+2. Ensure all code appears professionally handwritten.
+
+3. Refactor code for:
+   - Readability
+   - Maintainability
+   - Proper naming conventions
+   - Modular architecture
+   - Production-quality standards
+
+4. Fix all existing bugs and warnings.
+
+5. Fix:
+   ModuleNotFoundError: statsmodels
+
+6. Ensure requirements.txt contains every required package.
+
+--------------------------------------------------
+UI / UX IMPROVEMENTS
+--------------------------------------------------
+
+1. Improve spacing and alignment throughout the application.
+
+2. Make all cards consistent.
+
+3. Improve responsiveness.
+
+4. Improve typography.
+
+5. Add subtle hover effects.
+
+6. Ensure charts resize correctly.
+
+7. Improve mobile compatibility.
+
+8. Add loading indicators.
+
+9. Add success and error notifications.
+
+10. Add a professional footer:
+
+© 2026 Data Insights Hub | Analytics & Reporting Platform
+
+--------------------------------------------------
+DATA PREVIEW
+--------------------------------------------------
+
+Ensure:
+
+- Search works properly
+- Sorting works properly
+- Pagination works properly
+- CSV export works properly
+- Column summary works properly
+
+--------------------------------------------------
+DATA QUALITY REPORT
+--------------------------------------------------
+
+Add:
+
+- Quality Score
+- Missing Values Analysis
+- Duplicate Detection
+- Data Type Summary
+- Outlier Detection
+- Statistical Summary
+
+Add professional interpretations and recommendations.
+
+--------------------------------------------------
+KPI DASHBOARD
+--------------------------------------------------
+
+Ensure KPI cards show:
+
+- Total Sales
+- Total Orders
+- Total Profit
+- Average Sales
+- Best Selling Product
+- Top Category
+- Customer Rating
+
+Add:
+- Growth indicators
+- Trend arrows
+- Business insights section
+
+--------------------------------------------------
+VISUALIZATIONS
+--------------------------------------------------
+
+Ensure all charts work correctly:
+
+- Sales Trend
+- Product Performance
+- Category Analysis
+- Monthly Revenue
+- Correlation Matrix
+- Histogram
+- Scatter Plot
+- Regional Analysis
+
+Remove any chart errors.
+
+Ensure no missing dependencies.
+
+--------------------------------------------------
+ASK YOUR DATA
+--------------------------------------------------
+
+Upgrade this section significantly.
+
+Allow users to ask natural language questions.
+
+Support questions such as:
+
+- Which product generated the highest sales?
+- Which category performed best?
+- What is the total revenue?
+- Show monthly trends.
+- Show top products.
+- Which region generated the most profit?
+- Are there outliers?
+- What insights can you provide?
+
+Return responses in the following format:
+
+Key Finding
+Supporting Metrics
+Business Insight
+
+Display results inside professional analytics cards.
+
+--------------------------------------------------
+EXPORT FEATURES
+--------------------------------------------------
+
+Add:
+
+- Export analytics report to PDF
+- Export filtered data
+- Export charts as image
+
+--------------------------------------------------
+CODE QUALITY
+--------------------------------------------------
+
+1. Remove duplicate code.
+
+2. Add docstrings.
+
+3. Add comments only where necessary.
+
+4. Improve function organization.
+
+5. Separate business logic from UI.
+
+6. Optimize performance.
+
+--------------------------------------------------
+FINAL REVIEW
+--------------------------------------------------
+
+After all changes:
+
+1. Run a complete project audit.
+2. Verify every page works.
+3. Verify every chart renders.
+4. Verify every button functions.
+5. Verify every dependency is installed.
+6. Verify there are no runtime errors.
+7. Verify project is suitable for:
+   - Data Analyst Portfolio
+   - Fresher Interviews
+   - Resume Showcase
+   - GitHub Portfolio
+
+Provide a final summary of all improvements completed.

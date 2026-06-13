@@ -1,6 +1,6 @@
 """
-Visualization dashboard — five required charts plus four bonus chart types,
-all driven by the uploaded dataset.
+Visualization dashboard — 8 interactive chart types powered by Plotly.
+All charts are driven entirely by the loaded dataset; no hardcoded values.
 """
 
 import streamlit as st
@@ -8,16 +8,21 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-from utils.analytics import infer_date_column, _guess_col
+from utils.analytics import infer_date_column, _guess
 
 
-def _layout(fig, height: int = 420):
+# ── Shared layout helper ──────────────────────────────────────────────────────
+
+def _apply_layout(fig, height: int = 430, title: str = "") -> go.Figure:
     fig.update_layout(
         height=height,
-        margin=dict(t=52, b=36, l=10, r=10),
+        title_text=title or fig.layout.title.text,
+        title_font_size=14,
+        margin=dict(t=52, b=38, l=10, r=10),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Inter, Helvetica, Arial, sans-serif"),
+        font=dict(family="Inter, Helvetica, Arial, sans-serif", size=12),
+        legend=dict(bgcolor="rgba(255,255,255,0.6)", borderwidth=0),
     )
     return fig
 
@@ -25,18 +30,19 @@ def _layout(fig, height: int = 420):
 def render_charts(df: pd.DataFrame) -> None:
     """Render the full chart dashboard in labelled tabs."""
 
-    numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-    cat_cols     = df.select_dtypes(include=["object", "category"]).columns.tolist()
+    num_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+    cat_cols = df.select_dtypes(include=["object", "category"]).columns.tolist()
 
-    if not numeric_cols:
+    if not num_cols:
         st.warning("No numeric columns available for visualization.")
         return
 
     # Smart defaults
-    sales_col  = _guess_col(numeric_cols, ["sales", "revenue", "amount"]) or numeric_cols[0]
-    profit_col = _guess_col(numeric_cols, ["profit", "margin"])
-    prod_col   = _guess_col(cat_cols, ["product", "item", "name"])
-    cat_col    = _guess_col(cat_cols, ["category", "segment", "type"])
+    sales_col  = _guess(num_cols, ["sales", "revenue", "amount"]) or num_cols[0]
+    profit_col = _guess(num_cols, ["profit", "margin"])
+    prod_col   = _guess(cat_cols, ["product", "item", "name"])
+    cat_col    = _guess(cat_cols, ["category", "segment", "type"])
+    region_col = _guess(cat_cols, ["region", "area", "zone", "state"])
     date_col   = infer_date_column(df)
 
     tabs = st.tabs([
@@ -46,114 +52,121 @@ def render_charts(df: pd.DataFrame) -> None:
         "📅 Monthly Revenue",
         "🔥 Correlation",
         "📉 Histogram",
-        "⚡ Scatter",
-        "🗺 Region Heatmap",
+        "⚡ Scatter Plot",
+        "🗺 Regional Analysis",
     ])
 
-    # ── 1. Sales Trend Line Chart ──────────────────────────────────────────────
+    # ── 1. Sales Trend ────────────────────────────────────────────────────────
     with tabs[0]:
         st.subheader("Sales Trend Over Time")
         if date_col is None:
-            st.info("No date column detected. Upload a dataset with a Date/Time column.")
+            st.info("No date column detected. The dataset needs a Date/Time column for trend analysis.")
         else:
             temp = df.copy()
             temp[date_col] = pd.to_datetime(temp[date_col], errors="coerce")
-            temp = temp.dropna(subset=[date_col])
+            temp = temp.dropna(subset=[date_col]).sort_values(date_col)
 
             c1, c2 = st.columns(2)
             with c1:
-                trend_cols = st.multiselect(
-                    "Metrics", numeric_cols,
+                trend_metrics = st.multiselect(
+                    "Metrics to plot", num_cols,
                     default=[sales_col] + ([profit_col] if profit_col else []),
-                    key="trend_cols",
+                    key="trend_metrics",
                 )
             with c2:
-                freq = st.selectbox("Period", ["Monthly", "Weekly", "Daily"], key="trend_freq")
+                freq = st.selectbox("Aggregation period",
+                                    ["Monthly", "Weekly", "Daily"], key="trend_freq")
 
-            freq_map = {"Monthly": "ME", "Weekly": "W", "Daily": "D"}
-            rule = freq_map[freq]
+            rule_map = {"Monthly": "ME", "Weekly": "W", "Daily": "D"}
 
-            if trend_cols:
-                grp = temp.resample(rule, on=date_col)[trend_cols].sum().reset_index()
+            if trend_metrics:
+                grp = temp.resample(rule_map[freq], on=date_col)[trend_metrics].sum().reset_index()
                 fig = px.line(
-                    grp, x=date_col, y=trend_cols,
-                    title=f"{freq} Sales Trend",
+                    grp, x=date_col, y=trend_metrics,
+                    title=f"{freq} {', '.join(trend_metrics)} Trend",
                     markers=True,
                     color_discrete_sequence=px.colors.qualitative.Bold,
                 )
-                fig.update_traces(line_width=2.5)
-                st.plotly_chart(_layout(fig), use_container_width=True)
+                fig.update_traces(line_width=2.2)
+                st.plotly_chart(_apply_layout(fig), use_container_width=True)
+            else:
+                st.info("Select at least one metric above.")
 
-    # ── 2. Product Wise Sales Bar Chart ───────────────────────────────────────
+    # ── 2. Product Wise Sales ─────────────────────────────────────────────────
     with tabs[1]:
-        st.subheader("Product Wise Sales")
-        if not prod_col:
-            prod_col_sel = st.selectbox("Select product/category column", cat_cols, key="prod_bar")
-        else:
-            prod_col_sel = st.selectbox("Column", cat_cols,
-                                        index=cat_cols.index(prod_col) if prod_col in cat_cols else 0,
-                                        key="prod_bar")
-
+        st.subheader("Product Performance")
         c1, c2, c3 = st.columns(3)
         with c1:
-            val_col = st.selectbox("Value", numeric_cols,
-                                   index=numeric_cols.index(sales_col) if sales_col in numeric_cols else 0,
-                                   key="prod_val")
+            prod_col_sel = st.selectbox(
+                "Group by", cat_cols,
+                index=cat_cols.index(prod_col) if prod_col in cat_cols else 0,
+                key="prod_grp",
+            )
         with c2:
-            agg = st.selectbox("Aggregation", ["sum", "mean", "count"], key="prod_agg")
+            val_col = st.selectbox(
+                "Value", num_cols,
+                index=num_cols.index(sales_col) if sales_col in num_cols else 0,
+                key="prod_val",
+            )
         with c3:
-            top_n = st.slider("Top N", 5, 25, 12, key="prod_topn")
+            agg = st.selectbox("Aggregation", ["sum", "mean", "count"], key="prod_agg")
 
+        top_n = st.slider("Top N", 5, 25, 12, key="prod_topn")
         grouped = df.groupby(prod_col_sel)[val_col].agg(agg).nlargest(top_n).reset_index()
         grouped.columns = [prod_col_sel, "value"]
-
+        text_fmt = grouped["value"].apply(
+            lambda v: f"${v:,.0f}" if agg in ("sum", "mean") else f"{v:,}"
+        )
         fig = px.bar(
             grouped, x=prod_col_sel, y="value",
             color="value",
             color_continuous_scale=["#2E86AB", "#1E3A5F"],
-            text=grouped["value"].apply(lambda v: f"${v:,.0f}" if agg in ("sum","mean") else f"{v:,}"),
+            text=text_fmt,
             title=f"Top {top_n} {prod_col_sel} — {agg.capitalize()} of {val_col}",
         )
         fig.update_traces(textposition="outside")
         fig.update_layout(
-            xaxis_tickangle=-30, coloraxis_showscale=False,
-            height=440, margin=dict(t=52, b=70, l=10, r=10),
+            height=450, xaxis_tickangle=-30, coloraxis_showscale=False,
+            margin=dict(t=52, b=72, l=8, r=8),
             paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         )
         st.plotly_chart(fig, use_container_width=True)
 
-    # ── 3. Category Pie Chart ─────────────────────────────────────────────────
+    # ── 3. Category Pie ───────────────────────────────────────────────────────
     with tabs[2]:
         st.subheader("Category Distribution")
-        c1, c2 = st.columns(2)
-        with c1:
-            pie_cat = st.selectbox(
-                "Category", cat_cols,
-                index=cat_cols.index(cat_col) if cat_col in cat_cols else 0,
-                key="pie_cat",
-            )
-        with c2:
-            pie_val = st.selectbox("Value", ["Count"] + numeric_cols, key="pie_val")
-        max_slices = st.slider("Max slices", 3, 15, 8, key="pie_slices")
-
-        if pie_val == "Count":
-            pie_df = df[pie_cat].value_counts().head(max_slices).reset_index()
-            pie_df.columns = [pie_cat, "Count"]
-            vcol = "Count"
+        if not cat_cols:
+            st.info("No categorical columns found.")
         else:
-            pie_df = df.groupby(pie_cat)[pie_val].sum().nlargest(max_slices).reset_index()
-            vcol = pie_val
+            c1, c2 = st.columns(2)
+            with c1:
+                pie_cat = st.selectbox(
+                    "Category", cat_cols,
+                    index=cat_cols.index(cat_col) if cat_col in cat_cols else 0,
+                    key="pie_cat",
+                )
+            with c2:
+                pie_val = st.selectbox("Value", ["Count"] + num_cols, key="pie_val")
+            max_slices = st.slider("Max slices", 3, 15, 8, key="pie_n")
 
-        fig = px.pie(
-            pie_df, names=pie_cat, values=vcol,
-            title=f"{pie_cat} — {pie_val} Distribution",
-            hole=0.38,
-            color_discrete_sequence=px.colors.qualitative.Bold,
-        )
-        fig.update_traces(textposition="inside", textinfo="percent+label")
-        st.plotly_chart(_layout(fig, 440), use_container_width=True)
+            if pie_val == "Count":
+                pie_df = df[pie_cat].value_counts().head(max_slices).reset_index()
+                pie_df.columns = [pie_cat, "Count"]
+                vcol = "Count"
+            else:
+                pie_df = df.groupby(pie_cat)[pie_val].sum().nlargest(max_slices).reset_index()
+                vcol   = pie_val
 
-    # ── 4. Monthly Revenue Chart ──────────────────────────────────────────────
+            fig = px.pie(
+                pie_df, names=pie_cat, values=vcol,
+                title=f"{pie_cat} — {pie_val} Share",
+                hole=0.38,
+                color_discrete_sequence=px.colors.qualitative.Bold,
+            )
+            fig.update_traces(textposition="inside", textinfo="percent+label")
+            st.plotly_chart(_apply_layout(fig, 450), use_container_width=True)
+
+    # ── 4. Monthly Revenue ────────────────────────────────────────────────────
     with tabs[3]:
         st.subheader("Monthly Revenue")
         if date_col is None:
@@ -163,58 +176,75 @@ def render_charts(df: pd.DataFrame) -> None:
             temp[date_col] = pd.to_datetime(temp[date_col], errors="coerce")
             temp = temp.dropna(subset=[date_col])
 
-            rev_col = st.selectbox(
-                "Revenue column", numeric_cols,
-                index=numeric_cols.index(sales_col) if sales_col in numeric_cols else 0,
-                key="monthly_rev",
-            )
-            color_by = st.selectbox("Color by (optional)", ["None"] + cat_cols, key="monthly_color")
+            c1, c2 = st.columns(2)
+            with c1:
+                rev_col = st.selectbox(
+                    "Revenue metric", num_cols,
+                    index=num_cols.index(sales_col) if sales_col in num_cols else 0,
+                    key="monthly_metric",
+                )
+            with c2:
+                color_by = st.selectbox("Breakdown by", ["None"] + cat_cols, key="monthly_color")
 
             if color_by == "None":
                 monthly = temp.resample("ME", on=date_col)[rev_col].sum().reset_index()
                 monthly.columns = [date_col, rev_col]
                 monthly["Month"] = monthly[date_col].dt.strftime("%b %Y")
+                median_val = monthly[rev_col].median()
 
                 fig = go.Figure()
                 fig.add_trace(go.Bar(
-                    x=monthly["Month"], y=monthly[rev_col],
-                    marker_color=["#1E3A5F" if v >= monthly[rev_col].median() else "#2E86AB"
-                                  for v in monthly[rev_col]],
+                    x=monthly["Month"],
+                    y=monthly[rev_col],
+                    marker_color=[
+                        "#1E3A5F" if v >= median_val else "#2E86AB"
+                        for v in monthly[rev_col]
+                    ],
                     text=[f"${v:,.0f}" for v in monthly[rev_col]],
                     textposition="outside",
                     name=rev_col,
                 ))
                 fig.add_trace(go.Scatter(
                     x=monthly["Month"], y=monthly[rev_col],
-                    mode="lines+markers", line=dict(color="#FD7E14", width=2),
+                    mode="lines+markers",
+                    line=dict(color="#FD7E14", width=2, dash="dot"),
+                    marker=dict(size=6),
                     name="Trend",
                 ))
+                fig.update_layout(
+                    title=f"Monthly {rev_col}",
+                    height=450, xaxis_tickangle=-30,
+                    margin=dict(t=52, b=64, l=8, r=8),
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                )
             else:
                 temp["_month"] = temp[date_col].dt.to_period("M").astype(str)
                 monthly = temp.groupby(["_month", color_by])[rev_col].sum().reset_index()
                 monthly.columns = ["Month", color_by, rev_col]
-                fig = px.bar(monthly, x="Month", y=rev_col, color=color_by,
-                             barmode="stack", title=f"Monthly {rev_col} by {color_by}",
-                             color_discrete_sequence=px.colors.qualitative.Bold)
+                fig = px.bar(
+                    monthly, x="Month", y=rev_col, color=color_by,
+                    barmode="stack",
+                    title=f"Monthly {rev_col} by {color_by}",
+                    color_discrete_sequence=px.colors.qualitative.Bold,
+                )
+                fig.update_layout(
+                    height=450, xaxis_tickangle=-30,
+                    margin=dict(t=52, b=64, l=8, r=8),
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                )
 
-            fig.update_layout(
-                title=f"Monthly {rev_col}",
-                height=440, margin=dict(t=52, b=60, l=10, r=10),
-                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                xaxis_tickangle=-30,
-            )
             st.plotly_chart(fig, use_container_width=True)
 
-    # ── 5. Correlation Heatmap ────────────────────────────────────────────────
+    # ── 5. Correlation Matrix ─────────────────────────────────────────────────
     with tabs[4]:
-        st.subheader("Correlation Heatmap")
-        if len(numeric_cols) < 2:
-            st.info("Need at least 2 numeric columns.")
+        st.subheader("Correlation Matrix")
+        if len(num_cols) < 2:
+            st.info("At least 2 numeric columns are required.")
         else:
             sel = st.multiselect(
                 "Select columns",
-                options=numeric_cols,
-                default=numeric_cols[:min(8, len(numeric_cols))],
+                num_cols,
+                default=num_cols[:min(8, len(num_cols))],
                 key="corr_sel",
             )
             if len(sel) >= 2:
@@ -228,18 +258,15 @@ def render_charts(df: pd.DataFrame) -> None:
                     aspect="auto",
                 )
                 fig.update_layout(
-                    height=max(380, len(sel) * 55),
+                    height=max(380, len(sel) * 56),
                     margin=dict(t=52, b=20, l=10, r=10),
                     paper_bgcolor="rgba(0,0,0,0)",
                 )
                 st.plotly_chart(fig, use_container_width=True)
 
-                # Insights
-                mask = ~np.eye(len(corr), dtype=bool)
-                pairs = (corr.where(mask).abs()
-                             .unstack()
-                             .dropna()
-                             .sort_values(ascending=False))
+                # Strongest pair callouts
+                mask   = ~np.eye(len(corr), dtype=bool)
+                pairs  = corr.where(mask).abs().unstack().dropna().sort_values(ascending=False)
                 if not pairs.empty:
                     top3 = pairs.head(3)
                     msgs = []
@@ -252,10 +279,10 @@ def render_charts(df: pd.DataFrame) -> None:
 
     # ── 6. Histogram ──────────────────────────────────────────────────────────
     with tabs[5]:
-        st.subheader("Distribution Histogram")
+        st.subheader("Distribution Analysis")
         c1, c2, c3 = st.columns(3)
         with c1:
-            hist_col = st.selectbox("Column", numeric_cols, key="hist_col")
+            hist_col = st.selectbox("Column", num_cols, key="hist_col")
         with c2:
             bins = st.slider("Bins", 5, 100, 30, key="hist_bins")
         with c3:
@@ -267,56 +294,92 @@ def render_charts(df: pd.DataFrame) -> None:
             title=f"Distribution of {hist_col}",
             color_discrete_sequence=px.colors.qualitative.Bold,
         )
-        st.plotly_chart(_layout(fig), use_container_width=True)
+        st.plotly_chart(_apply_layout(fig), use_container_width=True)
 
     # ── 7. Scatter Plot ───────────────────────────────────────────────────────
     with tabs[6]:
         st.subheader("Scatter Plot")
         c1, c2, c3 = st.columns(3)
         with c1:
-            sc_x = st.selectbox("X-axis", numeric_cols, key="sc_x")
+            sc_x = st.selectbox("X-axis", num_cols, key="sc_x")
         with c2:
-            sc_y = st.selectbox("Y-axis", numeric_cols,
-                                index=min(1, len(numeric_cols) - 1), key="sc_y")
+            sc_y = st.selectbox("Y-axis", num_cols,
+                                index=min(1, len(num_cols) - 1), key="sc_y")
         with c3:
-            sc_col = st.selectbox("Color by", ["None"] + cat_cols, key="sc_col")
-        sc_size = st.selectbox("Bubble size", ["None"] + numeric_cols, key="sc_size")
+            sc_color = st.selectbox("Color by", ["None"] + cat_cols, key="sc_color")
+        sc_size = st.selectbox("Bubble size", ["None"] + num_cols, key="sc_size")
+        use_trendline = st.checkbox("Show OLS trendline", value=True, key="sc_trend")
         fig = px.scatter(
             df, x=sc_x, y=sc_y,
-            color=None if sc_col == "None" else sc_col,
-            size=None if sc_size == "None" else sc_size,
-            trendline="ols",
+            color=None if sc_color == "None" else sc_color,
+            size=None  if sc_size  == "None" else sc_size,
+            trendline="ols" if use_trendline else None,
             title=f"{sc_x} vs {sc_y}",
             color_discrete_sequence=px.colors.qualitative.Bold,
         )
-        st.plotly_chart(_layout(fig, 450), use_container_width=True)
+        st.plotly_chart(_apply_layout(fig, 460), use_container_width=True)
 
-    # ── 8. Region / Category Heatmap ─────────────────────────────────────────
+    # ── 8. Regional Analysis ──────────────────────────────────────────────────
     with tabs[7]:
-        st.subheader("Aggregation Heatmap")
-        if len(cat_cols) < 2 or not numeric_cols:
-            st.info("Need at least 2 categorical and 1 numeric column.")
+        st.subheader("Regional Analysis")
+        if not cat_cols or not num_cols:
+            st.info("Need at least one categorical and one numeric column.")
         else:
             c1, c2, c3 = st.columns(3)
             with c1:
-                h_row = st.selectbox("Rows", cat_cols, key="heat_row")
+                reg_col_sel = st.selectbox(
+                    "Region column", cat_cols,
+                    index=cat_cols.index(region_col) if region_col in cat_cols else 0,
+                    key="reg_col",
+                )
             with c2:
-                h_col = st.selectbox(
-                    "Columns", [c for c in cat_cols if c != h_row], key="heat_col"
+                reg_val = st.selectbox(
+                    "Metric", num_cols,
+                    index=num_cols.index(sales_col) if sales_col in num_cols else 0,
+                    key="reg_val",
                 )
             with c3:
-                h_val = st.selectbox("Values", numeric_cols, key="heat_val")
-            pivot = df.pivot_table(values=h_val, index=h_row, columns=h_col,
-                                   aggfunc="sum", fill_value=0)
-            fig = px.imshow(
-                pivot,
-                color_continuous_scale="Blues",
-                title=f"Total {h_val} — {h_row} × {h_col}",
-                aspect="auto",
-            )
-            fig.update_layout(
-                height=max(340, len(pivot) * 38),
-                margin=dict(t=52, b=20, l=10, r=10),
-                paper_bgcolor="rgba(0,0,0,0)",
-            )
-            st.plotly_chart(fig, use_container_width=True)
+                reg_agg = st.selectbox("Aggregation", ["sum", "mean"], key="reg_agg")
+
+            grp = df.groupby(reg_col_sel)[reg_val].agg(reg_agg).reset_index()
+            grp.columns = [reg_col_sel, "value"]
+
+            col_l, col_r = st.columns(2)
+            with col_l:
+                fig_bar = px.bar(
+                    grp.sort_values("value", ascending=False),
+                    x=reg_col_sel, y="value",
+                    color="value",
+                    color_continuous_scale="Blues",
+                    text=grp.sort_values("value", ascending=False)["value"].apply(
+                        lambda v: f"${v:,.0f}"
+                    ),
+                    title=f"{reg_agg.capitalize()} {reg_val} by {reg_col_sel}",
+                )
+                fig_bar.update_traces(textposition="outside")
+                fig_bar.update_layout(
+                    height=380, coloraxis_showscale=False, xaxis_tickangle=-20,
+                    margin=dict(t=48, b=48, l=8, r=8),
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig_bar, use_container_width=True)
+
+            with col_r:
+                fig_pie = px.pie(
+                    grp, names=reg_col_sel, values="value",
+                    title=f"{reg_col_sel} Share of {reg_val}",
+                    hole=0.40,
+                    color_discrete_sequence=px.colors.qualitative.Bold,
+                )
+                fig_pie.update_traces(textinfo="percent+label")
+                fig_pie.update_layout(height=380, margin=dict(t=48, b=10),
+                                       paper_bgcolor="rgba(0,0,0,0)")
+                st.plotly_chart(fig_pie, use_container_width=True)
+
+            # Data table
+            with st.expander("View regional data table"):
+                st.dataframe(
+                    grp.sort_values("value", ascending=False),
+                    use_container_width=True,
+                    hide_index=True,
+                )
