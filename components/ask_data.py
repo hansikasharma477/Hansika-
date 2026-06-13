@@ -1,7 +1,5 @@
 """
-"Ask Your Data" conversational Q&A component.
-Users type natural-language questions; the analytics engine
-interprets and returns data-driven responses.
+Ask Your Data — conversational Q&A interface with example question chips.
 """
 
 import streamlit as st
@@ -9,93 +7,103 @@ import pandas as pd
 from utils.analytics import answer_question
 
 
-# Predefined example questions shown as quick-select chips
 EXAMPLE_QUESTIONS = [
-    "Which category has the highest revenue?",
+    "Which product generated the highest sales?",
+    "Which category performed best?",
+    "What is the total revenue?",
+    "Show the monthly trend",
     "Show top 5 products",
-    "What trends are visible in the data?",
-    "Which column contains outliers?",
-    "What is the average profit?",
+    "Show top 10 products",
     "Are there any missing values?",
-    "What is the correlation between numeric columns?",
-    "How many rows are in the dataset?",
+    "Which column contains outliers?",
+    "What is the average sales value?",
     "Give me a summary of the dataset",
-    "Which category has the lowest sales?",
+    "How many duplicate records are there?",
+    "What is the correlation between sales and profit?",
 ]
 
 
 def render_ask_data(df: pd.DataFrame) -> None:
-    """Render the Ask Your Data conversational interface."""
-
-    st.subheader("Ask Your Data")
     st.write(
-        "Type a question in plain English and get instant analytical insights "
-        "drawn directly from your uploaded dataset."
+        "Type any question in plain English and get instant data-driven insights "
+        "drawn directly from your dataset."
     )
 
-    # ----- Example question chips ------------------------------------------
-    st.write("**Quick questions:**")
-    chip_cols = st.columns(2)
-    selected_example = None
-
-    for i, question in enumerate(EXAMPLE_QUESTIONS):
-        col_idx = i % 2
-        with chip_cols[col_idx]:
-            if st.button(question, key=f"chip_{i}", use_container_width=True):
-                selected_example = question
+    # ── Quick question chips ─────────────────────────────────────────────────
+    st.markdown("**Quick questions — click any to run instantly:**")
+    n_cols = 3
+    chip_rows = [EXAMPLE_QUESTIONS[i:i+n_cols] for i in range(0, len(EXAMPLE_QUESTIONS), n_cols)]
+    selected_chip = None
+    for row in chip_rows:
+        cols = st.columns(n_cols)
+        for col_widget, question in zip(cols, row):
+            with col_widget:
+                st.markdown('<div class="chip-btn">', unsafe_allow_html=True)
+                if st.button(question, key=f"chip_{question[:20]}", use_container_width=True):
+                    selected_chip = question
+                st.markdown("</div>", unsafe_allow_html=True)
 
     st.markdown("---")
 
-    # ----- Text input -------------------------------------------------------
-    user_question = st.text_input(
-        "Type your question here",
-        value=selected_example if selected_example else "",
-        placeholder="e.g. Which product has the highest sales?",
-        key="user_question_input",
+    # ── Text input ────────────────────────────────────────────────────────────
+    default_val = selected_chip if selected_chip else st.session_state.get("last_chip", "")
+    if selected_chip:
+        st.session_state["last_chip"] = selected_chip
+
+    user_q = st.text_input(
+        "Or type your own question",
+        value=default_val,
+        placeholder="e.g. Which region has the highest profit?",
+        key="ask_input",
     )
+    ask_btn = st.button("🔍 Analyze", type="primary")
 
-    ask_btn = st.button("Analyze", type="primary", use_container_width=False)
+    # Determine which question to answer
+    final_question = None
+    if ask_btn and user_q.strip():
+        final_question = user_q.strip()
+    elif selected_chip:
+        final_question = selected_chip
 
-    if ask_btn or selected_example:
-        question_to_answer = user_question if ask_btn else (selected_example or user_question)
-
-        if not question_to_answer.strip():
-            st.warning("Please enter a question first.")
-            return
-
+    if final_question:
         if df.empty:
             st.error("No dataset loaded. Please upload a file first.")
-            return
+        else:
+            with st.spinner("Analyzing…"):
+                answer = answer_question(final_question, df)
 
-        with st.spinner("Analyzing your data…"):
-            answer = answer_question(question_to_answer, df)
+            st.markdown(
+                f"""
+                <div class="section-card" style="border-left:4px solid #2E86AB;margin-top:16px">
+                    <div style="font-size:0.9rem;color:#5A6474;margin-bottom:8px">
+                        💬 <strong>Question:</strong> {final_question}
+                    </div>
+                    <div style="font-size:1rem;color:#1A1A2E">
+                """,
+                unsafe_allow_html=True,
+            )
+            st.markdown(answer)
+            st.markdown("</div></div>", unsafe_allow_html=True)
 
+            # Store in history
+            if "qa_history" not in st.session_state:
+                st.session_state["qa_history"] = []
+            history = st.session_state["qa_history"]
+            if not history or history[-1]["q"] != final_question:
+                history.append({"q": final_question, "a": answer})
+            st.session_state["last_chip"] = ""
+
+    # ── Q&A history ───────────────────────────────────────────────────────────
+    history = st.session_state.get("qa_history", [])
+    if history:
         st.markdown("---")
-        st.markdown(f"**Q: {question_to_answer}**")
-        st.markdown("**Answer:**")
-        st.markdown(answer)
-        st.markdown("---")
-
-    # ----- Session history --------------------------------------------------
-    if "qa_history" not in st.session_state:
-        st.session_state["qa_history"] = []
-
-    # Store new answers in history
-    if (ask_btn or selected_example) and not df.empty:
-        question_to_store = user_question if ask_btn else (selected_example or user_question)
-        if question_to_store.strip():
-            answer_stored = answer_question(question_to_store, df)
-            # Avoid duplicates
-            if not st.session_state["qa_history"] or st.session_state["qa_history"][-1]["q"] != question_to_store:
-                st.session_state["qa_history"].append({"q": question_to_store, "a": answer_stored})
-
-    if st.session_state["qa_history"]:
-        with st.expander(f"Q&A History ({len(st.session_state['qa_history'])} queries)", expanded=False):
-            for i, qa in enumerate(reversed(st.session_state["qa_history"][-10:])):
-                st.markdown(f"**Q{len(st.session_state['qa_history']) - i}: {qa['q']}**")
+        with st.expander(f"📜 History — {len(history)} quer{'y' if len(history)==1 else 'ies'}", expanded=False):
+            for i, qa in enumerate(reversed(history[-10:])):
+                n = len(history) - i
+                st.markdown(f"**Q{n}: {qa['q']}**")
                 st.markdown(qa["a"])
-                st.markdown("---")
-
-        if st.button("Clear History"):
+                if i < len(history) - 1:
+                    st.markdown("---")
+        if st.button("🗑 Clear History", key="clear_hist"):
             st.session_state["qa_history"] = []
             st.rerun()

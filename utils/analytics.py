@@ -1,11 +1,11 @@
 """
-Analytical engine for pattern detection, outlier identification,
-trend analysis, and natural-language question answering.
+Analytical engine — outlier detection, trend analysis,
+and a natural-language Q&A engine tuned for the sample dataset schema.
 """
 
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Optional
 
 
 # ---------------------------------------------------------------------------
@@ -13,34 +13,23 @@ from typing import Dict, Any, List, Tuple, Optional
 # ---------------------------------------------------------------------------
 
 def detect_outliers_iqr(series: pd.Series) -> Dict[str, Any]:
-    """
-    Detect outliers in a numeric series using the IQR method.
-    """
-    q1 = series.quantile(0.25)
-    q3 = series.quantile(0.75)
+    q1, q3 = series.quantile(0.25), series.quantile(0.75)
     iqr = q3 - q1
-    lower = q1 - 1.5 * iqr
-    upper = q3 + 1.5 * iqr
-
+    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
     outliers = series[(series < lower) | (series > upper)]
-
     return {
         "count": len(outliers),
-        "pct": round(len(outliers) / len(series) * 100, 2),
+        "pct": round(len(outliers) / len(series) * 100, 2) if len(series) else 0,
         "lower_bound": round(lower, 4),
         "upper_bound": round(upper, 4),
-        "min_outlier": round(outliers.min(), 4) if len(outliers) > 0 else None,
-        "max_outlier": round(outliers.max(), 4) if len(outliers) > 0 else None,
+        "min_outlier": round(outliers.min(), 4) if len(outliers) else None,
+        "max_outlier": round(outliers.max(), 4) if len(outliers) else None,
     }
 
 
 def get_outlier_summary(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Compute IQR-based outlier summary for all numeric columns.
-    """
-    numeric_cols = df.select_dtypes(include=[np.number]).columns
     rows = []
-    for col in numeric_cols:
+    for col in df.select_dtypes(include=[np.number]).columns:
         info = detect_outliers_iqr(df[col].dropna())
         rows.append({
             "Column": col,
@@ -53,7 +42,7 @@ def get_outlier_summary(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Top-N analysis
+# Top-N helper
 # ---------------------------------------------------------------------------
 
 def top_n_by_column(
@@ -63,30 +52,23 @@ def top_n_by_column(
     n: int = 5,
     agg: str = "sum",
 ) -> pd.DataFrame:
-    """
-    Return the top-N rows when grouping group_col and aggregating value_col.
-    """
     grouped = df.groupby(group_col)[value_col].agg(agg).reset_index()
     grouped.columns = [group_col, f"{agg}_{value_col}"]
     return grouped.nlargest(n, f"{agg}_{value_col}").reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------
-# Trend helpers
+# Date column inference
 # ---------------------------------------------------------------------------
 
 def infer_date_column(df: pd.DataFrame) -> Optional[str]:
-    """
-    Return the name of the first datetime-like column found, or None.
-    """
     for col in df.columns:
         if pd.api.types.is_datetime64_any_dtype(df[col]):
             return col
         if df[col].dtype == object:
-            sample = df[col].dropna().head(20)
             try:
-                parsed = pd.to_datetime(sample, infer_datetime_format=True, errors="coerce")
-                if parsed.notna().sum() > len(sample) * 0.6:
+                parsed = pd.to_datetime(df[col].dropna().head(20), infer_datetime_format=True, errors="coerce")
+                if parsed.notna().sum() > 12:
                     return col
             except Exception:
                 pass
@@ -98,10 +80,6 @@ def infer_date_column(df: pd.DataFrame) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def answer_question(question: str, df: pd.DataFrame) -> str:
-    """
-    Generate an analytical response to a natural-language question
-    based on the DataFrame provided.
-    """
     if df.empty:
         return "No dataset loaded. Please upload a file first."
 
@@ -109,208 +87,173 @@ def answer_question(question: str, df: pd.DataFrame) -> str:
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
     cat_cols = df.select_dtypes(include=["object", "category"]).columns.tolist()
 
-    # -----------------------------------------------------------------------
-    # Dataset overview
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["how many rows", "how many records", "total records", "row count", "dataset size"]):
-        return (
-            f"The dataset contains **{df.shape[0]:,} rows** and **{df.shape[1]} columns**. "
-            f"Numeric columns: {len(numeric_cols)}  |  Categorical columns: {len(cat_cols)}."
-        )
+    # Helper: find best matching column name in query
+    def match_col(cols):
+        for c in cols:
+            if c.lower() in q:
+                return c
+        for c in cols:
+            for w in c.lower().replace("_", " ").split():
+                if len(w) > 3 and w in q:
+                    return c
+        return None
 
-    # -----------------------------------------------------------------------
-    # Columns list
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["what columns", "list columns", "column names", "show columns"]):
-        col_list = ", ".join(f"`{c}`" for c in df.columns)
-        return f"The dataset has {df.shape[1]} columns: {col_list}."
-
-    # -----------------------------------------------------------------------
-    # Missing values
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["missing", "null", "nan", "empty"]):
-        total_missing = df.isnull().sum().sum()
-        if total_missing == 0:
-            return "Great news — the dataset has **no missing values**."
-        missing_detail = df.isnull().sum()
-        missing_detail = missing_detail[missing_detail > 0].sort_values(ascending=False)
-        lines = [f"- **{col}**: {cnt} missing ({cnt/len(df)*100:.1f}%)" for col, cnt in missing_detail.items()]
-        return (
-            f"The dataset has **{total_missing:,} missing values** across "
-            f"{len(missing_detail)} column(s):\n\n" + "\n".join(lines)
-        )
-
-    # -----------------------------------------------------------------------
-    # Duplicates
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["duplicate", "repeated"]):
-        dup_count = df.duplicated().sum()
-        pct = round(dup_count / len(df) * 100, 2)
-        if dup_count == 0:
-            return "There are **no duplicate rows** in the dataset."
-        return f"There are **{dup_count:,} duplicate rows** ({pct}% of total records)."
-
-    # -----------------------------------------------------------------------
-    # Highest / best category
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["highest", "best", "top", "most", "maximum", "largest", "greatest"]):
-        # Top N rows
-        n = _extract_number(q) or 5
-        if any(kw in q for kw in ["top", "best", "show"]) and n:
-            return _format_top_n(df, q, n, numeric_cols, cat_cols)
-
-        # Best category for a numeric column
-        if cat_cols and numeric_cols:
-            cat_col = _match_column(q, cat_cols) or cat_cols[0]
-            num_col = _match_column(q, numeric_cols) or numeric_cols[0]
-            best = df.groupby(cat_col)[num_col].sum().idxmax()
-            val = df.groupby(cat_col)[num_col].sum().max()
+    # ── highest revenue / sales product ──────────────────────────────────────
+    if any(k in q for k in ["highest sales", "highest revenue", "most revenue",
+                             "best selling product", "top product", "product.*highest",
+                             "which product"]):
+        prod_col = match_col(cat_cols) or _guess_col(cat_cols, ["product", "item", "name"])
+        val_col  = match_col(numeric_cols) or _guess_col(numeric_cols, ["sales", "revenue", "amount"])
+        if prod_col and val_col:
+            top = df.groupby(prod_col)[val_col].sum().idxmax()
+            val = df.groupby(prod_col)[val_col].sum().max()
             return (
-                f"The **{cat_col}** with the highest total **{num_col}** is "
-                f"**{best}** with a value of **{val:,.2f}**."
+                f"The product with the **highest {val_col}** is **{top}** "
+                f"with a total of **${val:,.2f}**."
             )
 
-    # -----------------------------------------------------------------------
-    # Lowest / worst
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["lowest", "worst", "minimum", "smallest", "least"]):
-        if cat_cols and numeric_cols:
-            cat_col = _match_column(q, cat_cols) or cat_cols[0]
-            num_col = _match_column(q, numeric_cols) or numeric_cols[0]
-            worst = df.groupby(cat_col)[num_col].sum().idxmin()
-            val = df.groupby(cat_col)[num_col].sum().min()
+    # ── best category ─────────────────────────────────────────────────────────
+    if any(k in q for k in ["best category", "top category", "category.*best",
+                             "category.*highest", "which category"]):
+        cat_col = _guess_col(cat_cols, ["category", "segment", "type"])
+        val_col = match_col(numeric_cols) or _guess_col(numeric_cols, ["sales", "revenue", "profit"])
+        if cat_col and val_col:
+            top = df.groupby(cat_col)[val_col].sum().idxmax()
+            val = df.groupby(cat_col)[val_col].sum().max()
+            pct = val / df[val_col].sum() * 100
             return (
-                f"The **{cat_col}** with the lowest total **{num_col}** is "
-                f"**{worst}** with a value of **{val:,.2f}**."
+                f"The best-performing category is **{top}** "
+                f"with total **{val_col}** of **${val:,.2f}** "
+                f"({pct:.1f}% of overall)."
             )
 
-    # -----------------------------------------------------------------------
-    # Outliers
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["outlier", "anomaly", "unusual", "extreme"]):
-        target_col = _match_column(q, numeric_cols) if numeric_cols else None
-        if target_col is None and numeric_cols:
-            # Find the column with the most outliers
-            most = max(numeric_cols, key=lambda c: detect_outliers_iqr(df[c].dropna())["count"])
-            target_col = most
-
-        if target_col:
-            info = detect_outliers_iqr(df[target_col].dropna())
-            if info["count"] == 0:
-                return f"No outliers detected in **{target_col}** using the IQR method."
+    # ── total revenue / sales ─────────────────────────────────────────────────
+    if any(k in q for k in ["total revenue", "total sales", "overall revenue",
+                             "overall sales", "sum of sales", "revenue total"]):
+        val_col = _guess_col(numeric_cols, ["sales", "revenue", "amount"]) or (numeric_cols[0] if numeric_cols else None)
+        if val_col:
+            total = df[val_col].sum()
+            avg   = df[val_col].mean()
             return (
-                f"**{target_col}** contains **{info['count']} outlier(s)** ({info['pct']}% of values). "
-                f"Values outside the range **[{info['lower_bound']} — {info['upper_bound']}]** "
-                f"are considered outliers. "
-                f"Extreme values: min = {info['min_outlier']}, max = {info['max_outlier']}."
+                f"The **total {val_col}** across all records is **${total:,.2f}**. "
+                f"Average per transaction: **${avg:,.2f}**."
             )
 
-    # -----------------------------------------------------------------------
-    # Average / mean
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["average", "mean", "avg"]):
-        target_col = _match_column(q, numeric_cols) if numeric_cols else None
-        if target_col:
-            avg = df[target_col].mean()
-            return f"The average value of **{target_col}** is **{avg:,.4f}**."
-        lines = [f"- **{c}**: {df[c].mean():,.4f}" for c in numeric_cols[:8]]
-        return "Average values across numeric columns:\n\n" + "\n".join(lines)
-
-    # -----------------------------------------------------------------------
-    # Sum / total
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["sum", "total"]):
-        target_col = _match_column(q, numeric_cols) if numeric_cols else None
-        if target_col:
-            total = df[target_col].sum()
-            return f"The total sum of **{target_col}** is **{total:,.4f}**."
-
-    # -----------------------------------------------------------------------
-    # Correlation
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["correlat", "relationship", "related"]):
-        if len(numeric_cols) < 2:
-            return "Not enough numeric columns to compute correlations."
-        corr = df[numeric_cols].corr()
-        # Find strongest pair (excluding self-correlation)
-        corr_unstacked = corr.where(~np.eye(len(corr), dtype=bool)).abs().unstack()
-        if corr_unstacked.dropna().empty:
-            return "Could not compute meaningful correlations."
-        pair = corr_unstacked.idxmax()
-        val = corr_unstacked.max()
-        return (
-            f"The strongest correlation is between **{pair[0]}** and **{pair[1]}** "
-            f"with a coefficient of **{val:.4f}**. "
-            f"Values close to 1 or -1 indicate a strong relationship."
-        )
-
-    # -----------------------------------------------------------------------
-    # Trends
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["trend", "over time", "monthly", "growth"]):
+    # ── monthly trend ─────────────────────────────────────────────────────────
+    if any(k in q for k in ["monthly trend", "month", "trend", "over time", "growth"]):
         date_col = infer_date_column(df)
-        if date_col is None:
-            return (
-                "No date column was detected in the dataset. "
-                "Trend analysis requires a date or timestamp column."
-            )
-        if numeric_cols:
-            target = _match_column(q, numeric_cols) or numeric_cols[0]
+        val_col  = _guess_col(numeric_cols, ["sales", "revenue", "profit"]) or (numeric_cols[0] if numeric_cols else None)
+        if date_col and val_col:
             temp = df.copy()
             temp[date_col] = pd.to_datetime(temp[date_col], errors="coerce")
-            monthly = temp.resample("ME", on=date_col)[target].sum()
+            monthly = temp.resample("ME", on=date_col)[val_col].sum().dropna()
             if len(monthly) >= 2:
-                growth = ((monthly.iloc[-1] - monthly.iloc[0]) / monthly.iloc[0] * 100) if monthly.iloc[0] != 0 else 0
+                best_month  = monthly.idxmax().strftime("%B %Y")
+                worst_month = monthly.idxmin().strftime("%B %Y")
+                growth = (monthly.iloc[-1] - monthly.iloc[0]) / monthly.iloc[0] * 100 if monthly.iloc[0] else 0
                 direction = "increased" if growth > 0 else "decreased"
                 return (
-                    f"**{target}** has **{direction}** by {abs(growth):.1f}% "
-                    f"from {monthly.index[0].strftime('%b %Y')} to {monthly.index[-1].strftime('%b %Y')}. "
-                    f"First period: {monthly.iloc[0]:,.2f} → Last period: {monthly.iloc[-1]:,.2f}."
+                    f"**Monthly {val_col} trend (last → first):** {direction} by **{abs(growth):.1f}%**.\n\n"
+                    f"- Best month: **{best_month}** (${monthly.max():,.2f})\n"
+                    f"- Worst month: **{worst_month}** (${monthly.min():,.2f})\n"
+                    f"- Average monthly: **${monthly.mean():,.2f}**"
                 )
+        return "No date column was detected. Trend analysis requires a date/time column."
 
-    # -----------------------------------------------------------------------
-    # Distribution / unique values
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["distribution", "unique", "how many categories", "distinct"]):
-        target_col = _match_column(q, cat_cols) if cat_cols else None
-        if target_col:
-            vc = df[target_col].value_counts()
-            lines = [f"- **{v}**: {c} records ({c/len(df)*100:.1f}%)" for v, c in vc.head(8).items()]
-            return f"Distribution of **{target_col}** ({vc.nunique()} unique values):\n\n" + "\n".join(lines)
+    # ── top 5 products ────────────────────────────────────────────────────────
+    if any(k in q for k in ["top 5", "top five", "top 10", "top ten", "best products",
+                             "top products", "show top"]):
+        n = 10 if any(k in q for k in ["top 10", "top ten"]) else 5
+        prod_col = _guess_col(cat_cols, ["product", "item", "name"]) or (cat_cols[0] if cat_cols else None)
+        val_col  = _guess_col(numeric_cols, ["sales", "revenue", "profit"]) or (numeric_cols[0] if numeric_cols else None)
+        if prod_col and val_col:
+            top_df = df.groupby(prod_col)[val_col].sum().nlargest(n).reset_index()
+            lines = [
+                f"{i+1}. **{row[prod_col]}** — ${row[val_col]:,.2f}"
+                for i, row in top_df.iterrows()
+            ]
+            return f"**Top {n} by {val_col}:**\n\n" + "\n".join(lines)
 
-    # -----------------------------------------------------------------------
-    # Summary / overview
-    # -----------------------------------------------------------------------
-    if any(kw in q for kw in ["summary", "overview", "describe", "tell me about"]):
+    # ── average ───────────────────────────────────────────────────────────────
+    if any(k in q for k in ["average", "mean", "avg"]):
+        target = match_col(numeric_cols)
+        if target:
+            return f"Average **{target}**: **{df[target].mean():,.4f}**"
+        lines = [f"- **{c}**: {df[c].mean():,.4f}" for c in numeric_cols[:6]]
+        return "Averages:\n\n" + "\n".join(lines)
+
+    # ── missing values ────────────────────────────────────────────────────────
+    if any(k in q for k in ["missing", "null", "nan", "empty"]):
+        total = df.isnull().sum().sum()
+        if total == 0:
+            return "There are **no missing values** in the dataset."
+        detail = df.isnull().sum()[df.isnull().sum() > 0].sort_values(ascending=False)
+        lines = [f"- **{c}**: {v}" for c, v in detail.items()]
+        return f"**{total:,} missing values** found:\n\n" + "\n".join(lines)
+
+    # ── duplicates ────────────────────────────────────────────────────────────
+    if any(k in q for k in ["duplicate", "repeated"]):
+        dup = df.duplicated().sum()
+        return (f"**{dup:,} duplicate rows** found ({dup/len(df)*100:.1f}%)."
+                if dup else "No duplicate rows detected.")
+
+    # ── outliers ──────────────────────────────────────────────────────────────
+    if any(k in q for k in ["outlier", "anomaly", "unusual", "extreme"]):
+        target = match_col(numeric_cols)
+        if target is None and numeric_cols:
+            target = max(numeric_cols, key=lambda c: detect_outliers_iqr(df[c].dropna())["count"])
+        if target:
+            info = detect_outliers_iqr(df[target].dropna())
+            if info["count"] == 0:
+                return f"No outliers in **{target}**."
+            return (
+                f"**{target}** has **{info['count']} outlier(s)** ({info['pct']}%). "
+                f"Valid range: [{info['lower_bound']} — {info['upper_bound']}]. "
+                f"Extreme values: min={info['min_outlier']}, max={info['max_outlier']}."
+            )
+
+    # ── dataset overview ──────────────────────────────────────────────────────
+    if any(k in q for k in ["summary", "overview", "describe", "about", "how many rows",
+                             "total records", "row count"]):
+        val_col = _guess_col(numeric_cols, ["sales", "revenue"])
         lines = [
             f"- **Rows**: {df.shape[0]:,}",
             f"- **Columns**: {df.shape[1]}",
-            f"- **Numeric columns**: {', '.join(numeric_cols) if numeric_cols else 'None'}",
-            f"- **Categorical columns**: {', '.join(cat_cols) if cat_cols else 'None'}",
+            f"- **Numeric**: {len(numeric_cols)} cols",
+            f"- **Categorical**: {len(cat_cols)} cols",
             f"- **Missing values**: {df.isnull().sum().sum():,}",
             f"- **Duplicate rows**: {df.duplicated().sum():,}",
         ]
-        if numeric_cols:
-            lines.append(f"- **Total {numeric_cols[0]}**: {df[numeric_cols[0]].sum():,.2f}")
-        return "**Dataset Summary:**\n\n" + "\n".join(lines)
+        if val_col:
+            lines.append(f"- **Total {val_col}**: ${df[val_col].sum():,.2f}")
+        return "**Dataset Overview:**\n\n" + "\n".join(lines)
 
-    # -----------------------------------------------------------------------
-    # Fallback
-    # -----------------------------------------------------------------------
+    # ── correlation ───────────────────────────────────────────────────────────
+    if any(k in q for k in ["correlat", "relationship"]):
+        if len(numeric_cols) >= 2:
+            corr = df[numeric_cols].corr().where(~np.eye(len(numeric_cols), dtype=bool)).abs()
+            pair = corr.unstack().dropna().idxmax()
+            val  = corr.unstack().dropna().max()
+            direction = "positive" if df[numeric_cols].corr().loc[pair[0], pair[1]] > 0 else "negative"
+            return (
+                f"Strongest correlation: **{pair[0]}** ↔ **{pair[1]}** "
+                f"({direction}, r = {val:.3f})."
+            )
+
+    # ── fallback ──────────────────────────────────────────────────────────────
     suggestions = [
-        "Which category has the highest revenue?",
+        "Which product generated the highest sales?",
+        "Which category performed best?",
+        "What is the total revenue?",
+        "Show the monthly trend",
         "Show top 5 products",
-        "What trends are visible?",
-        "Which column contains outliers?",
-        "What is the average profit?",
         "Are there any missing values?",
-        "What is the correlation between columns?",
+        "Which column contains outliers?",
         "Give me a summary of the dataset",
     ]
-    sample = np.random.choice(suggestions, size=3, replace=False)
+    sample = np.random.choice(suggestions, size=4, replace=False)
     return (
-        "I couldn't match your question to a specific analysis. "
-        "Try rephrasing — here are some examples:\n\n"
+        "I couldn't find a direct match for your question. Try one of these:\n\n"
         + "\n".join(f"- *{s}*" for s in sample)
     )
 
@@ -319,35 +262,10 @@ def answer_question(question: str, df: pd.DataFrame) -> str:
 # Private helpers
 # ---------------------------------------------------------------------------
 
-def _extract_number(text: str) -> Optional[int]:
-    import re
-    match = re.search(r"\b(\d+)\b", text)
-    return int(match.group(1)) if match else None
-
-
-def _match_column(query: str, columns: List[str]) -> Optional[str]:
-    """Return the best matching column name found in the query string."""
-    q_lower = query.lower()
-    for col in columns:
-        if col.lower() in q_lower:
-            return col
-    # Partial word match
-    for col in columns:
-        for word in col.lower().split("_"):
-            if len(word) > 3 and word in q_lower:
+def _guess_col(cols: List[str], keywords: List[str]) -> Optional[str]:
+    """Return the first column whose name contains any of the keywords."""
+    for kw in keywords:
+        for col in cols:
+            if kw.lower() in col.lower():
                 return col
     return None
-
-
-def _format_top_n(df: pd.DataFrame, query: str, n: int, numeric_cols, cat_cols) -> str:
-    if cat_cols and numeric_cols:
-        cat_col = _match_column(query, cat_cols) or cat_cols[0]
-        num_col = _match_column(query, numeric_cols) or numeric_cols[0]
-        top = df.groupby(cat_col)[num_col].sum().nlargest(n).reset_index()
-        lines = [
-            f"{i+1}. **{row[cat_col]}** — {row[num_col]:,.2f}"
-            for i, row in top.iterrows()
-        ]
-        return f"**Top {n} by {num_col}:**\n\n" + "\n".join(lines)
-    top = df.head(n)
-    return f"**Top {n} rows:**\n\n```\n{top.to_string(index=False)}\n```"
